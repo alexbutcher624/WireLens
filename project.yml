@@ -1,0 +1,127 @@
+name: WireLens
+options:
+  bundleIdPrefix: io.wirelens
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_BITCODE: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  WireLens:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: WireLens/Sources
+      - path: WireLens/Assets.xcassets
+    info:
+      path: WireLens/Info.plist
+    entitlements:
+      path: WireLens/WireLens.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: WireLens
+        PRODUCT_BUNDLE_IDENTIFIER: io.wirelens.app
+        INFOPLIST_FILE: WireLens/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WireLens/WireLens.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) FULL_BUILD"
+    dependencies:
+      - target: WireLensTunnel
+        embed: true
+      - sdk: libsqlite3.tbd
+      - sdk: Network.framework
+      - sdk: NetworkExtension.framework
+      - sdk: Security.framework
+      - sdk: CryptoKit.framework
+      - sdk: JavaScriptCore.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Charts.framework
+      - sdk: CoreImage.framework
+      - sdk: AppIntents.framework
+
+  WireLensSideload:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: WireLens/Sources
+      - path: WireLens/Assets.xcassets
+    info:
+      path: WireLens/Info.plist
+    entitlements:
+      path: WireLens/WireLensSideload.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: WireLens
+        PRODUCT_BUNDLE_IDENTIFIER: io.wirelens.sideload
+        INFOPLIST_FILE: WireLens/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WireLens/WireLensSideload.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SIDELOAD_BUILD"
+    dependencies:
+      - sdk: libsqlite3.tbd
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: CryptoKit.framework
+      - sdk: JavaScriptCore.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Charts.framework
+      - sdk: CoreImage.framework
+      - sdk: AppIntents.framework
+
+  WireLensTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: WireLensTunnel
+        excludes:
+          - Info.plist
+          - WireLensTunnel.entitlements
+    info:
+      path: WireLensTunnel/Info.plist
+    entitlements:
+      path: WireLensTunnel/WireLensTunnel.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: WireLensTunnel
+        PRODUCT_BUNDLE_IDENTIFIER: io.wirelens.app.tunnel
+        INFOPLIST_FILE: WireLensTunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WireLensTunnel/WireLensTunnel.entitlements
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: NetworkExtension.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+
+schemes:
+  WireLens:
+    build:
+      targets:
+        WireLens: all
+        WireLensTunnel: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  WireLensSideload:
+    build:
+      targets:
+        WireLensSideload: all
+    run:
+      config: Debug
+    archive:
+      config: Release

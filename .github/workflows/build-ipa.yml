@@ -1,0 +1,108 @@
+name: Build Unsigned IPAs
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build WireLens IPAs (Full + Sideload)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build WireLens (Full — with Network Extension)
+        run: |
+          xcodebuild \
+            -project WireLens.xcodeproj \
+            -scheme WireLens \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/full \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package WireLens-Full.ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/full/Build/Products/Release-iphoneos/WireLens.app out/Payload/
+          cd out
+          zip -r -9 ../WireLens-Full-unsigned.ipa Payload
+          rm -rf Payload
+          cd ..
+          rm -rf out
+
+      - name: Build WireLens (Sideload — No Network Extension Entitlement)
+        run: |
+          xcodebuild \
+            -project WireLens.xcodeproj \
+            -scheme WireLensSideload \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/sideload \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package WireLens-Sideload.ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/sideload/Build/Products/Release-iphoneos/WireLens.app out/Payload/
+          cd out
+          zip -r -9 ../WireLens-Sideload-unsigned.ipa Payload
+          rm -rf Payload
+          cd ..
+          rm -rf out
+
+      - name: Package Source Code ZIP
+        run: |
+          git archive --format=zip --output=WireLens-Source.zip HEAD
+
+      - name: Show Output Sizes
+        run: |
+          ls -lh WireLens-Full-unsigned.ipa WireLens-Sideload-unsigned.ipa WireLens-Source.zip
+          shasum -a 256 WireLens-Full-unsigned.ipa WireLens-Sideload-unsigned.ipa WireLens-Source.zip
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WireLens-Builds
+          retention-days: 90
+          path: |
+            WireLens-Full-unsigned.ipa
+            WireLens-Sideload-unsigned.ipa
+            WireLens-Source.zip
+
+      - name: Publish Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.0-build.{0}', github.run_number) }}
+          name: WireLens v1.0.0 (Build ${{ github.run_number }})
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            WireLens-Full-unsigned.ipa
+            WireLens-Sideload-unsigned.ipa
+            WireLens-Source.zip
