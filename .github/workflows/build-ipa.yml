@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     name: Build WireLens IPAs (Full + Sideload)
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
