@@ -283,7 +283,8 @@ final class ProxyEngine: ObservableObject {
         )
 
         let settings = settingsProvider?() ?? AppSettings()
-        let rules = rulesProvider?() ?? ([], [], [], [], [], [])
+        let emptyRules: (breakpoints: [BreakpointRule], mapLocals: [MapLocalRule], blocks: [BlockRule], rewrites: [RewriteRule], scripts: [ScriptRule], sslEntries: [SSLProxyEntry]) = ([], [], [], [], [], [])
+        let rules = rulesProvider?() ?? emptyRules
 
         Task {
             // 1. Block List
@@ -571,7 +572,8 @@ final class ProxyEngine: ObservableObject {
         }
 
         let settings = settingsProvider?() ?? AppSettings()
-        let rules = rulesProvider?() ?? ([], [], [], [], [], [])
+        let emptyRules: (breakpoints: [BreakpointRule], mapLocals: [MapLocalRule], blocks: [BlockRule], rewrites: [RewriteRule], scripts: [ScriptRule], sslEntries: [SSLProxyEntry]) = ([], [], [], [], [], [])
+        let rules = rulesProvider?() ?? emptyRules
         let shouldDecrypt = RuleEngine.shouldDecryptSSL(
             host: host,
             port: port,

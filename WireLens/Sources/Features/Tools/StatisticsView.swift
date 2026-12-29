@@ -5,14 +5,20 @@ struct StatisticsView: View {
     @EnvironmentObject var appState: AppState
 
     private var statusBuckets: [(label: String, count: Int, color: Color)] {
-        let f = appState.flows
-        return [
-            ("2xx", f.filter { (200..<300).contains($0.statusCode ?? 0) }.count, WLTheme.emerald),
-            ("3xx", f.filter { (300..<400).contains($0.statusCode ?? 0) }.count, WLTheme.sky),
-            ("4xx", f.filter { (400..<500).contains($0.statusCode ?? 0) }.count, WLTheme.amber),
-            ("5xx", f.filter { (500..<600).contains($0.statusCode ?? 0) }.count, WLTheme.rose),
-            ("WS/Other", f.filter { $0.state == .websocket || $0.statusCode == nil }.count, WLTheme.violet)
-        ].filter { $0.count > 0 }
+        let flows = appState.flows
+        let c2 = flows.filter { (200..<300).contains($0.statusCode ?? 0) }.count
+        let c3 = flows.filter { (300..<400).contains($0.statusCode ?? 0) }.count
+        let c4 = flows.filter { (400..<500).contains($0.statusCode ?? 0) }.count
+        let c5 = flows.filter { (500..<600).contains($0.statusCode ?? 0) }.count
+        let cOther = flows.filter { $0.state == .websocket || $0.statusCode == nil }.count
+        let all: [(label: String, count: Int, color: Color)] = [
+            ("2xx", c2, WLTheme.emerald),
+            ("3xx", c3, WLTheme.sky),
+            ("4xx", c4, WLTheme.amber),
+            ("5xx", c5, WLTheme.rose),
+            ("WS/Other", cOther, WLTheme.violet)
+        ]
+        return all.filter { $0.count > 0 }
     }
 
     private var topHosts: [(host: String, count: Int)] {
