@@ -44,7 +44,7 @@ targets:
         embed: true
       - sdk: libsqlite3.tbd
       - sdk: libz.tbd
-      - sdk: Compression.framework
+      - sdk: libcompression.tbd
       - sdk: WebKit.framework
       - sdk: Network.framework
       - sdk: NetworkExtension.framework
@@ -77,7 +77,7 @@ targets:
     dependencies:
       - sdk: libsqlite3.tbd
       - sdk: libz.tbd
-      - sdk: Compression.framework
+      - sdk: libcompression.tbd
       - sdk: WebKit.framework
       - sdk: Network.framework
       - sdk: Security.framework
