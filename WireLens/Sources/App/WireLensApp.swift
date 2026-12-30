@@ -12,12 +12,19 @@ struct WireLensApp: App {
                 .environmentObject(appState.proxyEngine)
                 .environmentObject(appState.tunnelController)
                 .environmentObject(appState.ca)
+                .environmentObject(appState.certServer)
                 .environmentObject(appState.breakpointCoordinator)
                 .environmentObject(appState.biometricAuth)
                 .preferredColorScheme(preferredScheme)
                 .onChange(of: scenePhase) { phase in
                     if phase == .background && appState.settings.biometricLockEnabled {
                         appState.biometricAuth.lockIfEnabled(true)
+                    } else if phase == .active {
+                        appState.ca.refreshSystemTrustStatus()
+                        appState.certServer.startIfNeeded(
+                            preferredPort: appState.settings.certServerPort,
+                            proxyPort: appState.settings.proxyPort
+                        )
                     }
                 }
                 .onOpenURL { url in
@@ -29,7 +36,7 @@ struct WireLensApp: App {
     private var preferredScheme: ColorScheme? {
         switch appState.settings.appearance {
         case .system: return nil
-        case .dark: return .dark
+        case .dark, .amoled: return .dark
         case .light: return .light
         }
     }
@@ -42,12 +49,16 @@ struct WireLensApp: App {
             if !appState.isCapturing { appState.startCapture() }
         case "stop":
             appState.stopCapture()
+        case "browser":
+            appState.selectedTab = .browser
         case "client":
             appState.selectedTab = .client
         case "rules":
             appState.selectedTab = .rules
         case "tools":
             appState.selectedTab = .tools
+        case "cert":
+            appState.openTool(.certGuide)
         default:
             break
         }

@@ -4,90 +4,84 @@ struct ToolsHubView: View {
     @EnvironmentObject var appState: AppState
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $appState.toolsPath) {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 14)], spacing: 14) {
-                    toolCard(
-                        title: "Repeater",
-                        subtitle: "Modify & resend captured requests",
-                        icon: "repeat.circle.fill",
-                        color: WLTheme.accent,
-                        destination: RepeaterView()
-                    )
-                    toolCard(
-                        title: "Batch Runner",
-                        subtitle: "Parameterized QA request matrix",
-                        icon: "square.stack.3d.up.fill",
-                        color: WLTheme.orange,
-                        destination: BatchRunnerView()
-                    )
-                    toolCard(
-                        title: "Decoder",
-                        subtitle: "Base64, URL, Hex, JWT & hashes",
-                        icon: "character.cursor.ibeam",
-                        color: WLTheme.violet,
-                        destination: DecoderView()
-                    )
-                    toolCard(
-                        title: "Comparer",
-                        subtitle: "Line-by-line LCS request diff",
-                        icon: "rectangle.split.2x1.fill",
-                        color: WLTheme.teal,
-                        destination: ComparerView()
-                    )
-                    toolCard(
-                        title: "Site Map",
-                        subtitle: "Hierarchical host & path tree",
-                        icon: "network",
-                        color: WLTheme.emerald,
-                        destination: SiteMapView()
-                    )
-                    toolCard(
-                        title: "Statistics",
-                        subtitle: "Live charts & latency metrics",
-                        icon: "chart.bar.xaxis",
-                        color: WLTheme.sky,
-                        destination: StatisticsView()
-                    )
+                VStack(alignment: .leading, spacing: 18) {
+                    sectionLabel("BURP & DEBUGGER TOOLS")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
+                        toolTile("Repeater", "Modify & resend requests", "repeat.circle.fill", WLTheme.accent, .repeater)
+                        toolTile("Batch Runner", "Parameterized QA tests", "square.stack.3d.up.fill", WLTheme.orange, .batchRunner)
+                        toolTile("Decoder", "Base64, URL, Hex, JWT", "character.cursor.ibeam", WLTheme.violet, .decoder)
+                        toolTile("Comparer", "Line-by-line diff", "rectangle.split.2x1.fill", WLTheme.teal, .comparer)
+                        toolTile("Site Map", "Host & endpoint tree", "network", WLTheme.emerald, .siteMap)
+                        toolTile("Statistics", "Charts & latency KPIs", "chart.bar.xaxis", WLTheme.sky, .statistics)
+                        toolTile("WebSocket Lab", "Live WS client & frames", "arrow.left.arrow.right.circle.fill", WLTheme.violet, .wsTester)
+                    }
+
+                    sectionLabel("SETUP & DIAGNOSTICS")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
+                        toolTile("Root CA Wizard", "1-tap Safari profile install", "lock.shield.fill", WLTheme.emerald, .certGuide)
+                        toolTile("QR Connect", "Pair other LAN devices", "qrcode", WLTheme.sky, .qrConnect)
+                        toolTile("Connection Log", "Live proxy & TLS console", "terminal.fill", WLTheme.amber, .proxyLog)
+                        toolTile("Settings", "Theme, lock, ports, SQLite", "gearshape.fill", WLTheme.textSecondary, .settings)
+                    }
                 }
                 .padding()
             }
             .background(WLTheme.canvas)
             .navigationTitle("Tools")
+            .navigationDestination(for: ToolRoute.self) { route in
+                switch route {
+                case .repeater: RepeaterView()
+                case .batchRunner: BatchRunnerView()
+                case .decoder: DecoderView()
+                case .comparer: ComparerView()
+                case .siteMap: SiteMapView()
+                case .statistics: StatisticsView()
+                case .wsTester: WebSocketTesterView()
+                case .certGuide: CertificateGuideView()
+                case .qrConnect: QRConnectView()
+                case .proxyLog: ProxyLogView()
+                case .settings: SettingsView()
+                }
+            }
         }
     }
 
-    private func toolCard<Dest: View>(
-        title: String,
-        subtitle: String,
-        icon: String,
-        color: Color,
-        destination: Dest
-    ) -> some View {
-        NavigationLink(destination: destination) {
-            WLCard(padding: 16) {
-                VStack(alignment: .leading, spacing: 12) {
+    private func sectionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption2.weight(.bold))
+            .foregroundColor(WLTheme.textTertiary)
+            .padding(.leading, 4)
+    }
+
+    private func toolTile(_ title: String, _ subtitle: String, _ icon: String, _ color: Color, _ route: ToolRoute) -> some View {
+        Button {
+            Haptics.light()
+            appState.toolsPath.append(route)
+        } label: {
+            WLCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .fill(color.opacity(0.16))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 40, height: 40)
                         Image(systemName: icon)
-                            .font(.system(size: 22, weight: .semibold))
+                            .font(.system(size: 19, weight: .semibold))
                             .foregroundColor(color)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(title)
-                            .font(.headline.weight(.bold))
+                            .font(.subheadline.weight(.bold))
                             .foregroundColor(WLTheme.textPrimary)
                         Text(subtitle)
-                            .font(.caption)
+                            .font(.caption2)
                             .foregroundColor(WLTheme.textSecondary)
-                            .multilineTextAlignment(.leading)
                             .lineLimit(2)
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 114, alignment: .topLeading)
             }
         }
         .buttonStyle(.plain)

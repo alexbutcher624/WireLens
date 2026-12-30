@@ -180,6 +180,7 @@ enum NetworkThrottleProfile: String, Codable, CaseIterable, Identifiable {
 enum AppAppearance: String, Codable, CaseIterable, Identifiable {
     case system = "System"
     case dark = "Dark"
+    case amoled = "AMOLED Black"
     case light = "Light"
 
     var id: String { rawValue }
@@ -195,10 +196,11 @@ struct AppSettings: Codable, Equatable {
     var maxStoredFlows: Int = 2000
     var throttleProfile: NetworkThrottleProfile = .unlimited
     var biometricLockEnabled: Bool = false
-    var appearance: AppAppearance = .system
+    var appearance: AppAppearance = .dark
     var groupByDomain: Bool = false
     var showRawIPAddresses: Bool = false
     var externalProxyEnabled: Bool = false
     var externalProxyHost: String = ""
     var externalProxyPort: Int = 8888
+    var certServerPort: Int = 9099
 }

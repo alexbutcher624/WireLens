@@ -48,6 +48,10 @@ struct SettingsView: View {
                     NavigationLink(destination: QRConnectView()) {
                         Label("Connect Device via QR", systemImage: "qrcode")
                     }
+
+                    NavigationLink(destination: ProxyLogView()) {
+                        Label("Connection Log", systemImage: "terminal")
+                    }
                 }
                 .listRowBackground(WLTheme.surface)
 
@@ -104,7 +108,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Version")
                         Spacer()
-                        Text("1.0.0 (\(buildFlavor))")
+                        Text("2.0.0 (\(buildFlavor))")
                             .font(.caption)
                             .foregroundColor(WLTheme.textSecondary)
                     }

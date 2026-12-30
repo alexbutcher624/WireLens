@@ -29,18 +29,17 @@ struct ContentView: View {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(WLTheme.accent)
                         Text(toast)
-                            .font(.subheadline.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundColor(WLTheme.textPrimary)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 11)
                     .background(.ultraThinMaterial, in: Capsule())
                     .overlay(Capsule().stroke(WLTheme.border, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+                    .shadow(color: .black.opacity(0.28), radius: 16, y: 6)
                     .padding(.bottom, 86)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: appState.toastMessage)
                 .allowsHitTesting(false)
                 .zIndex(40)
             }
@@ -64,6 +63,10 @@ struct ContentView: View {
                 .tabItem { Label(MainTab.traffic.rawValue, systemImage: MainTab.traffic.icon) }
                 .tag(MainTab.traffic)
 
+            InterceptBrowserView()
+                .tabItem { Label(MainTab.browser.rawValue, systemImage: MainTab.browser.icon) }
+                .tag(MainTab.browser)
+
             RulesHubView()
                 .tabItem { Label(MainTab.rules.rawValue, systemImage: MainTab.rules.icon) }
                 .tag(MainTab.rules)
@@ -75,10 +78,6 @@ struct ContentView: View {
             ToolsHubView()
                 .tabItem { Label(MainTab.tools.rawValue, systemImage: MainTab.tools.icon) }
                 .tag(MainTab.tools)
-
-            SettingsView()
-                .tabItem { Label(MainTab.settings.rawValue, systemImage: MainTab.settings.icon) }
-                .tag(MainTab.settings)
         }
         .tint(WLTheme.accent)
     }
@@ -90,6 +89,7 @@ struct ContentView: View {
                 set: { if let t = $0 { appState.selectedTab = t } }
             )) { tab in
                 Label(tab.rawValue, systemImage: tab.icon)
+                    .font(.subheadline.weight(.medium))
                     .tag(tab)
             }
             .navigationTitle("WireLens")
@@ -97,10 +97,10 @@ struct ContentView: View {
         } detail: {
             switch appState.selectedTab {
             case .traffic: TrafficView()
+            case .browser: InterceptBrowserView()
             case .rules: RulesHubView()
             case .client: APIClientView()
             case .tools: ToolsHubView()
-            case .settings: SettingsView()
             }
         }
         .tint(WLTheme.accent)

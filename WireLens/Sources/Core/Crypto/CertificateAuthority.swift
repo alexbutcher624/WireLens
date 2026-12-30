@@ -57,6 +57,22 @@ final class CertificateAuthority: ObservableObject {
         refreshSystemTrustStatus()
     }
 
+    func runSelfTest() -> (ok: Bool, detail: String) {
+        guard rootCertificateDER != nil, rootPrivateKey != nil else {
+            return (false, "Root CA has not been generated.")
+        }
+        guard let id = identity(forHost: "wirelens.test") else {
+            return (false, "Keychain failed to pair leaf certificate + P-256 private key into SecIdentity.")
+        }
+        var certRef: SecCertificate?
+        let status = SecIdentityCopyCertificate(id, &certRef)
+        guard status == errSecSuccess, let cert = certRef else {
+            return (false, "SecIdentityCopyCertificate failed (OSStatus \(status)).")
+        }
+        let summary = (SecCertificateCopySubjectSummary(cert) as String?) ?? "wirelens.test"
+        return (true, "OK — Leaf SecIdentity generated & paired for \(summary)")
+    }
+
     func refreshSystemTrustStatus() {
         guard let der = rootCertificateDER,
               let cert = SecCertificateCreateWithData(nil, der as CFData) else {
@@ -64,14 +80,28 @@ final class CertificateAuthority: ObservableObject {
             return
         }
         var trust: SecTrust?
-        let policy = SecPolicyCreateBasicX509()
+        let policy = SecPolicyCreateSSL(true, "wirelens.test" as CFString)
         let status = SecTrustCreateWithCertificates(cert, policy, &trust)
         guard status == errSecSuccess, let trust = trust else {
             DispatchQueue.main.async { self.isTrustedBySystem = false }
             return
         }
+        // Check against system roots ONLY (no custom anchors) to detect real iOS Certificate Trust Settings status
         var error: CFError?
         let trusted = SecTrustEvaluateWithError(trust, &error)
+        if !trusted {
+            // Also evaluate basic X.509 policy
+            var basicTrust: SecTrust?
+            if SecTrustCreateWithCertificates(cert, SecPolicyCreateBasicX509(), &basicTrust) == errSecSuccess,
+               let bt = basicTrust {
+                var e2: CFError?
+                let basicOK = SecTrustEvaluateWithError(bt, &e2)
+                DispatchQueue.main.async {
+                    self.isTrustedBySystem = basicOK
+                }
+                return
+            }
+        }
         DispatchQueue.main.async {
             self.isTrustedBySystem = trusted
         }

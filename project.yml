@@ -11,8 +11,8 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "2"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_BITCODE: NO
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -43,6 +43,9 @@ targets:
       - target: WireLensTunnel
         embed: true
       - sdk: libsqlite3.tbd
+      - sdk: libz.tbd
+      - sdk: Compression.framework
+      - sdk: WebKit.framework
       - sdk: Network.framework
       - sdk: NetworkExtension.framework
       - sdk: Security.framework
@@ -73,6 +76,9 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SIDELOAD_BUILD"
     dependencies:
       - sdk: libsqlite3.tbd
+      - sdk: libz.tbd
+      - sdk: Compression.framework
+      - sdk: WebKit.framework
       - sdk: Network.framework
       - sdk: Security.framework
       - sdk: CryptoKit.framework

@@ -187,3 +187,26 @@ struct SSLProxyEntry: Identifiable, Codable, Hashable {
     var decrypt: Bool = true
     var isEnabled: Bool = true
 }
+
+// MARK: - Map Remote Rule
+
+struct MapRemoteRule: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var matcher: RuleMatcher = RuleMatcher()
+    var targetScheme: String = "https"
+    var targetHost: String = "staging.example.com"
+    var targetPort: Int = 443
+    var targetPath: String = "" // empty = preserve original path
+    var isEnabled: Bool = true
+}
+
+// MARK: - Hosts / DNS Override Rule
+
+struct HostOverrideRule: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var hostname: String
+    var ipAddress: String
+    var isEnabled: Bool = true
+}
+

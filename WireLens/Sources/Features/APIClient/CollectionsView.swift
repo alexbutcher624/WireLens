@@ -1,9 +1,11 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CollectionsView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var showAdd = false
+    @State private var showPostmanImporter = false
     @State private var newName = ""
 
     var body: some View {
@@ -51,7 +53,21 @@ struct CollectionsView: View {
         .navigationTitle("Collections")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { showAdd = true } label: { Image(systemName: "plus") }
+                Menu {
+                    Button { showAdd = true } label: { Label("New Collection", systemImage: "folder.badge.plus") }
+                    Button { showPostmanImporter = true } label: { Label("Import Postman JSON", systemImage: "square.and.arrow.down") }
+                } label: {
+                    Image(systemName: "plus.circle")
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: $showPostmanImporter,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                appState.importPostmanCollection(from: url)
             }
         }
         .alert("New Collection", isPresented: $showAdd) {

@@ -2,37 +2,73 @@ import Foundation
 import Network
 import Security
 
-/// On-device HTTP/HTTPS/WebSocket debugging proxy built natively on Apple Network.framework.
-/// Supports both Manual Proxy mode (Wi-Fi proxy / LAN QR pairing) and loopback forwarding
-/// for Packet Tunnel Provider mode.
+struct ProxyLogEntry: Identifiable, Hashable {
+    enum Level: String {
+        case info = "INFO"
+        case tls = "TLS"
+        case rule = "RULE"
+        case error = "ERR"
+    }
+
+    let id = UUID()
+    let timestamp = Date()
+    let level: Level
+    let message: String
+}
+
+struct ProxyRulesSnapshot {
+    var breakpoints: [BreakpointRule] = []
+    var mapLocals: [MapLocalRule] = []
+    var mapRemotes: [MapRemoteRule] = []
+    var blocks: [BlockRule] = []
+    var rewrites: [RewriteRule] = []
+    var scripts: [ScriptRule] = []
+    var sslEntries: [SSLProxyEntry] = []
+    var hostOverrides: [HostOverrideRule] = []
+}
+
+/// Upgraded on-device HTTP/HTTPS/WebSocket debugging proxy (v2.0).
+/// Includes native gzip/deflate/Brotli decompression, Map Remote, DNS/Hosts override,
+/// live diagnostics logging, IPv6-safe CONNECT parsing, and clean SecIdentity TLS bridging.
 final class ProxyEngine: ObservableObject {
     @Published private(set) var isRunning: Bool = false
     @Published private(set) var listeningPort: Int = 9090
     @Published private(set) var localIPAddress: String = NetworkInterfaceHelper.localIPv4Address()
     @Published private(set) var statusMessage: String = "Stopped"
     @Published private(set) var activeConnections: Int = 0
+    @Published private(set) var logs: [ProxyLogEntry] = []
 
     var onFlowUpdated: ((CapturedFlow) -> Void)?
     var settingsProvider: (() -> AppSettings)?
-    var rulesProvider: (() -> (
-        breakpoints: [BreakpointRule],
-        mapLocals: [MapLocalRule],
-        blocks: [BlockRule],
-        rewrites: [RewriteRule],
-        scripts: [ScriptRule],
-        sslEntries: [SSLProxyEntry]
-    ))?
+    var rulesProvider: (() -> ProxyRulesSnapshot)?
 
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "io.wirelens.proxy", qos: .userInitiated, attributes: .concurrent)
     private let stateLock = NSLock()
     private var activeTLSListeners: [UUID: NWListener] = [:]
 
+    func appendLog(_ level: ProxyLogEntry.Level, _ message: String) {
+        let entry = ProxyLogEntry(level: level, message: message)
+        DispatchQueue.main.async {
+            self.logs.insert(entry, at: 0)
+            if self.logs.count > 300 {
+                self.logs.removeLast(self.logs.count - 300)
+            }
+        }
+    }
+
+    func clearLogs() {
+        DispatchQueue.main.async {
+            self.logs.removeAll()
+        }
+    }
+
     func start(port: Int) {
         stop()
         localIPAddress = NetworkInterfaceHelper.localIPv4Address()
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: max(1024, min(65535, port)))) else {
             updateStatus(running: false, message: "Invalid port \(port)")
+            appendLog(.error, "Invalid port: \(port)")
             return
         }
 
@@ -48,10 +84,13 @@ final class ProxyEngine: ObservableObject {
                 case .ready:
                     self.listeningPort = port
                     self.updateStatus(running: true, message: "Listening on \(self.localIPAddress):\(port)")
+                    self.appendLog(.info, "Proxy listening on \(self.localIPAddress):\(port)")
                 case .failed(let error):
                     self.updateStatus(running: false, message: "Proxy error: \(error.localizedDescription)")
+                    self.appendLog(.error, "Listener failed: \(error.localizedDescription)")
                 case .cancelled:
                     self.updateStatus(running: false, message: "Stopped")
+                    self.appendLog(.info, "Proxy stopped")
                 default:
                     break
                 }
@@ -62,7 +101,8 @@ final class ProxyEngine: ObservableObject {
             newListener.start(queue: queue)
             self.listener = newListener
         } catch {
-            updateStatus(running: false, message: "Failed to bind port \(port): \(error.localizedDescription)")
+            updateStatus(running: false, message: "Bind failed: \(error.localizedDescription)")
+            appendLog(.error, "Bind failed on :\(port): \(error.localizedDescription)")
         }
     }
 
@@ -156,14 +196,16 @@ final class ProxyEngine: ObservableObject {
         let host = req.host.lowercased()
         let path = req.path.lowercased()
         let isLocalHost = host == "wirelens.local" || host == "cert.wirelens" ||
+            host == "proxy.man" || host == "mitm.it" ||
             host == "127.0.0.1" || host == "localhost" || host == localIPAddress.lowercased()
         guard isLocalHost else { return false }
 
-        if path == "/ssl" || path == "/cert" || path == "/cert.mobileconfig" {
+        if path == "/ssl" || path == "/cert" || path == "/cert.mobileconfig" || path == "/install" {
             guard let config = CertificateAuthority.shared.mobileConfigData else {
                 sendSimpleResponse(client: client, status: 500, contentType: "text/plain", body: Data("Root CA not ready".utf8))
                 return true
             }
+            appendLog(.info, "Served Root CA .mobileconfig profile")
             sendSimpleResponse(
                 client: client,
                 status: 200,
@@ -177,6 +219,12 @@ final class ProxyEngine: ObservableObject {
         if path == "/cert.pem" || path == "/ca.pem" {
             let pem = CertificateAuthority.shared.rootCertPEM ?? ""
             sendSimpleResponse(client: client, status: 200, contentType: "application/x-pem-file", body: Data(pem.utf8))
+            return true
+        }
+
+        if path == "/cert.der" || path == "/ca.der" {
+            let der = CertificateAuthority.shared.rootCertDER ?? Data()
+            sendSimpleResponse(client: client, status: 200, contentType: "application/pkix-cert", body: der)
             return true
         }
 
@@ -196,19 +244,12 @@ final class ProxyEngine: ObservableObject {
         if path == "/" || path == "/index.html" {
             let html = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>WireLens Proxy</title>
-            <style>body{font-family:-apple-system,sans-serif;background:#090C12;color:#F3F6FC;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box}
-            .card{max-width:420px;background:#111722;border:1px solid #1F2937;border-radius:20px;padding:28px;text-align:center}
-            h1{margin:0 0 8px;font-size:24px}p{color:#94A3B8;font-size:14px;line-height:1.5}
-            a.btn{display:block;margin-top:18px;padding:14px;border-radius:12px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:#fff;text-decoration:none;font-weight:600}
-            a.alt{display:block;margin-top:10px;color:#38BDF8;font-size:13px;text-decoration:none}</style></head>
-            <body><div class="card"><h1>WireLens</h1>
-            <p>Local HTTP/HTTPS Debugging Proxy<br>Listening on <b>\(localIPAddress):\(listeningPort)</b></p>
-            <a class="btn" href="/ssl">Install Root CA Profile (.mobileconfig)</a>
-            <a class="alt" href="/cert.pem">Download PEM Certificate</a>
-            <a class="alt" href="/pac">Download PAC Auto-Config</a>
-            <p style="margin-top:18px;font-size:12px">After installing, enable full trust in<br>Settings → General → About → Certificate Trust Settings.</p>
-            </div></body></html>
+            <title>WireLens</title>
+            <style>body{font-family:-apple-system,sans-serif;background:#070A10;color:#F8FAFC;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box}
+            .card{max-width:420px;width:100%;background:#101722;border:1px solid #1E293B;border-radius:22px;padding:28px;text-align:center}
+            a.btn{display:block;margin-top:16px;padding:14px;border-radius:12px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:#fff;text-decoration:none;font-weight:700}</style></head>
+            <body><div class="card"><h1>WireLens 2.0</h1><p>Proxy active on <b>\(localIPAddress):\(listeningPort)</b></p>
+            <a class="btn" href="/ssl">Install Root CA Profile</a></div></body></html>
             """
             sendSimpleResponse(client: client, status: 200, contentType: "text/html; charset=utf-8", body: Data(html.utf8))
             return true
@@ -227,9 +268,7 @@ final class ProxyEngine: ObservableObject {
             HTTPHeader(name: "Content-Type", value: contentType),
             HTTPHeader(name: "Connection", value: "close")
         ]
-        for (k, v) in extraHeaders {
-            hdrs.append(HTTPHeader(name: k, value: v))
-        }
+        for (k, v) in extraHeaders { hdrs.append(HTTPHeader(name: k, value: v)) }
         let res = ParsedHTTPResponse(
             version: "HTTP/1.1",
             statusCode: status,
@@ -283,14 +322,14 @@ final class ProxyEngine: ObservableObject {
         )
 
         let settings = settingsProvider?() ?? AppSettings()
-        let emptyRules: (breakpoints: [BreakpointRule], mapLocals: [MapLocalRule], blocks: [BlockRule], rewrites: [RewriteRule], scripts: [ScriptRule], sslEntries: [SSLProxyEntry]) = ([], [], [], [], [], [])
-        let rules = rulesProvider?() ?? emptyRules
+        let rules = rulesProvider?() ?? ProxyRulesSnapshot()
 
         Task {
             // 1. Block List
             if let block = RuleEngine.matchingBlockRule(for: flow, rules: rules.blocks) {
                 flow.state = .blocked
                 flow.statusMessage = block.mode.rawValue
+                self.appendLog(.rule, "Blocked \(flow.method) \(flow.host)\(flow.path) [\(block.name)]")
                 if block.mode == .dropConnection {
                     flow.errorMessage = "Connection dropped by Block List: \(block.name)"
                     self.emit(flow)
@@ -306,16 +345,37 @@ final class ProxyEngine: ObservableObject {
                 return
             }
 
-            // 2. Rewrite rules & No Caching on request
+            // 2. Map Remote (redirect host/scheme/port/path transparently)
+            if let remote = RuleEngine.matchingMapRemoteRule(for: flow, rules: rules.mapRemotes) {
+                let original = flow.urlString
+                flow.scheme = remote.targetScheme
+                flow.host = remote.targetHost
+                flow.port = remote.targetPort
+                flow.isTLS = remote.targetScheme.lowercased() == "https" || remote.targetScheme.lowercased() == "wss"
+                if !remote.targetPath.isEmpty {
+                    flow.path = remote.targetPath.hasPrefix("/") ? remote.targetPath : "/\(remote.targetPath)"
+                }
+                flow.requestHeaders.removeAll { $0.name.lowercased() == "host" }
+                flow.requestHeaders.insert(HTTPHeader(name: "Host", value: remote.targetHost), at: 0)
+                flow.isRewritten = true
+                flow.note = "Map Remote from \(original)"
+                self.appendLog(.rule, "Map Remote \(original) → \(flow.urlString)")
+            }
+
+            // 3. Rewrite rules & No Caching on request
             flow = RuleEngine.applyRequestRewrites(to: flow, rules: rules.rewrites, noCaching: settings.noCaching)
 
-            // 3. JavaScript onRequest scripts
+            // 4. JavaScript onRequest scripts
             let reqScript = ScriptingEngine.shared.applyRequestScripts(rules: rules.scripts, to: flow)
+            if let err = reqScript.error {
+                self.appendLog(.error, "JS onRequest error: \(err)")
+            }
             flow = reqScript.flow
 
-            // 4. Breakpoint on request
+            // 5. Breakpoint on request
             if RuleEngine.shouldBreakpointRequest(for: flow, rules: rules.breakpoints) {
                 flow.state = .intercepted
+                self.appendLog(.rule, "Paused REQUEST \(flow.method) \(flow.host)\(flow.path)")
                 self.emit(flow)
                 let action = await BreakpointCoordinator.shared.pause(phase: .request, flow: flow)
                 switch action {
@@ -331,13 +391,14 @@ final class ProxyEngine: ObservableObject {
                 }
             }
 
-            // 5. Map Local mock
+            // 6. Map Local mock
             if let mock = RuleEngine.matchingMapLocalRule(for: flow, rules: rules.mapLocals) {
                 if mock.delayMs > 0 {
                     try? await Task.sleep(nanoseconds: UInt64(mock.delayMs) * 1_000_000)
                 }
                 flow = RuleEngine.makeMockResponse(from: mock, for: flow)
                 flow.timing.waitMs = Double(mock.delayMs)
+                self.appendLog(.rule, "Map Local \(flow.host)\(flow.path) → \(mock.statusCode) [\(mock.name)]")
                 self.emit(flow)
                 let res = ParsedHTTPResponse(
                     version: "HTTP/1.1",
@@ -352,7 +413,7 @@ final class ProxyEngine: ObservableObject {
                 return
             }
 
-            // 6. Optional simulated network throttle delay
+            // 7. Network throttle simulation
             if settings.throttleProfile.addedLatencyMs > 0 {
                 try? await Task.sleep(nanoseconds: UInt64(settings.throttleProfile.addedLatencyMs) * 1_000_000)
             }
@@ -367,13 +428,23 @@ final class ProxyEngine: ObservableObject {
         client: NWConnection,
         isWSUpgrade: Bool,
         settings: AppSettings,
-        rules: (breakpoints: [BreakpointRule], mapLocals: [MapLocalRule], blocks: [BlockRule], rewrites: [RewriteRule], scripts: [ScriptRule], sslEntries: [SSLProxyEntry])
+        rules: ProxyRulesSnapshot
     ) {
         let startTime = Date()
-        let connectTargetHost = settings.externalProxyEnabled && !settings.externalProxyHost.isEmpty
-            ? settings.externalProxyHost : initialFlow.host
-        let connectTargetPort = settings.externalProxyEnabled && !settings.externalProxyHost.isEmpty
-            ? settings.externalProxyPort : initialFlow.port
+        let hostOverride = RuleEngine.resolveHostOverride(host: initialFlow.host, rules: rules.hostOverrides)
+        let connectTargetHost: String
+        let connectTargetPort: Int
+        if settings.externalProxyEnabled && !settings.externalProxyHost.isEmpty {
+            connectTargetHost = settings.externalProxyHost
+            connectTargetPort = settings.externalProxyPort
+        } else if let spoofIP = hostOverride {
+            connectTargetHost = spoofIP
+            connectTargetPort = initialFlow.port
+            appendLog(.rule, "Hosts override \(initialFlow.host) → \(spoofIP)")
+        } else {
+            connectTargetHost = initialFlow.host
+            connectTargetPort = initialFlow.port
+        }
 
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: max(1, min(65535, connectTargetPort)))) else {
             sendSimpleResponse(client: client, status: 502, contentType: "text/plain", body: Data("Invalid upstream port".utf8))
@@ -405,11 +476,20 @@ final class ProxyEngine: ObservableObject {
                     flow.timing.connectMs = connectedMs
                 }
                 let originForm = !(settings.externalProxyEnabled && !flow.isTLS)
+                // Force Connection: close for clean framing & reliable body capture
+                var cleanHeaders = flow.requestHeaders.filter {
+                    $0.name.lowercased() != "connection" && $0.name.lowercased() != "proxy-connection"
+                }
+                if !isWSUpgrade {
+                    cleanHeaders.append(HTTPHeader(name: "Connection", value: "close"))
+                } else {
+                    cleanHeaders.append(HTTPHeader(name: "Connection", value: "Upgrade"))
+                }
                 let outgoing = ParsedHTTPRequest(
                     method: flow.method,
                     target: originForm ? (flow.query.isEmpty ? flow.path : "\(flow.path)?\(flow.query)") : flow.urlString,
                     version: "HTTP/1.1",
-                    headers: flow.requestHeaders,
+                    headers: cleanHeaders,
                     body: flow.requestBody
                 ).serializeForUpstream(originForm: originForm)
 
@@ -418,6 +498,7 @@ final class ProxyEngine: ObservableObject {
                     if let sendErr = sendErr {
                         flow.state = .failed
                         flow.errorMessage = sendErr.localizedDescription
+                        self.appendLog(.error, "Send error \(flow.host): \(sendErr.localizedDescription)")
                         self.emit(flow)
                         client.cancel()
                         upstream.cancel()
@@ -440,6 +521,7 @@ final class ProxyEngine: ObservableObject {
                 flow.statusCode = 502
                 flow.statusMessage = "Bad Gateway"
                 flow.errorMessage = error.localizedDescription
+                self.appendLog(.error, "Upstream failed \(flow.host): \(error.localizedDescription)")
                 self.emit(flow)
                 self.sendSimpleResponse(client: client, status: 502, contentType: "text/plain", body: Data("Upstream error: \(error.localizedDescription)".utf8))
                 upstream.cancel()
@@ -458,7 +540,7 @@ final class ProxyEngine: ObservableObject {
         sentAt: Date,
         isWSUpgrade: Bool,
         settings: AppSettings,
-        rules: (breakpoints: [BreakpointRule], mapLocals: [MapLocalRule], blocks: [BlockRule], rewrites: [RewriteRule], scripts: [ScriptRule], sslEntries: [SSLProxyEntry])
+        rules: ProxyRulesSnapshot
     ) {
         upstream.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self = self else {
@@ -481,13 +563,25 @@ final class ProxyEngine: ObservableObject {
                 let res = parsed.response
                 flow.statusCode = res.statusCode
                 flow.statusMessage = res.statusMessage
-                flow.responseHeaders = res.headers
-                flow.responseBody = res.body
+
+                // Automatically decompress gzip / deflate / Brotli so inspector shows readable text!
+                let encoding = res.headerValue("content-encoding") ?? ""
+                let decompressedBody = HTTPCompression.decompress(res.body, contentEncoding: encoding)
+                var cleanHeaders = res.headers
+                if decompressedBody.count != res.body.count || !encoding.isEmpty {
+                    cleanHeaders.removeAll {
+                        let lower = $0.name.lowercased()
+                        return lower == "content-encoding" || lower == "content-length" || lower == "transfer-encoding"
+                    }
+                    cleanHeaders.append(HTTPHeader(name: "Content-Length", value: "\(decompressedBody.count)"))
+                }
+                flow.responseHeaders = cleanHeaders
+                flow.responseBody = decompressedBody
                 flow.timing.receiveMs = max(0.5, Date().timeIntervalSince(sentAt) * 1000 - flow.timing.waitMs)
 
-                // WebSocket handshake upgraded!
                 if isWSUpgrade && res.statusCode == 101 {
                     flow.state = .websocket
+                    self.appendLog(.info, "WebSocket upgraded: \(flow.host)\(flow.path)")
                     self.emit(flow)
                     client.send(content: res.serialize(), completion: .contentProcessed { _ in
                         self.relayWebSocket(client: client, upstream: upstream, flow: flow)
@@ -496,16 +590,16 @@ final class ProxyEngine: ObservableObject {
                 }
 
                 Task {
-                    // Rewrite & No Caching on response
                     flow = RuleEngine.applyResponseRewrites(to: flow, rules: rules.rewrites, noCaching: settings.noCaching)
-
-                    // JS onResponse scripts
                     let resScript = ScriptingEngine.shared.applyResponseScripts(rules: rules.scripts, to: flow)
+                    if let err = resScript.error {
+                        self.appendLog(.error, "JS onResponse error: \(err)")
+                    }
                     flow = resScript.flow
 
-                    // Breakpoint on response
                     if RuleEngine.shouldBreakpointResponse(for: flow, rules: rules.breakpoints) {
                         flow.state = .intercepted
+                        self.appendLog(.rule, "Paused RESPONSE \(flow.statusCode ?? 0) \(flow.host)\(flow.path)")
                         self.emit(flow)
                         let action = await BreakpointCoordinator.shared.pause(phase: .response, flow: flow)
                         switch action {
@@ -541,6 +635,7 @@ final class ProxyEngine: ObservableObject {
             if isComplete || error != nil {
                 flow.state = .failed
                 flow.errorMessage = error?.localizedDescription ?? "Incomplete upstream response"
+                self.appendLog(.error, "Incomplete response from \(flow.host)")
                 self.emit(flow)
                 client.cancel()
                 upstream.cancel()
@@ -560,20 +655,32 @@ final class ProxyEngine: ObservableObject {
         }
     }
 
-    // MARK: - HTTPS CONNECT & TLS MITM Termination
+    // MARK: - HTTPS CONNECT & TLS MITM Termination (IPv4 + IPv6 Safe)
+
+    private func parseHostPort(_ target: String) -> (host: String, port: Int) {
+        if target.hasPrefix("["), let close = target.firstIndex(of: "]") {
+            let host = String(target[target.index(after: target.startIndex)..<close])
+            let remainder = target[target.index(after: close)...]
+            if remainder.hasPrefix(":"), let p = Int(remainder.dropFirst()) {
+                return (host, p)
+            }
+            return (host, 443)
+        }
+        let parts = target.split(separator: ":", maxSplits: 1)
+        let host = String(parts.first ?? "")
+        let port = parts.count > 1 ? (Int(parts[1]) ?? 443) : 443
+        return (host, port)
+    }
 
     private func handleConnectTunnel(req: ParsedHTTPRequest, client: NWConnection) {
-        let hostPort = req.target.split(separator: ":", maxSplits: 1)
-        let host = String(hostPort.first ?? "")
-        let port = hostPort.count > 1 ? (Int(hostPort[1]) ?? 443) : 443
+        let (host, port) = parseHostPort(req.target)
         guard !host.isEmpty else {
             client.cancel()
             return
         }
 
         let settings = settingsProvider?() ?? AppSettings()
-        let emptyRules: (breakpoints: [BreakpointRule], mapLocals: [MapLocalRule], blocks: [BlockRule], rewrites: [RewriteRule], scripts: [ScriptRule], sslEntries: [SSLProxyEntry]) = ([], [], [], [], [], [])
-        let rules = rulesProvider?() ?? emptyRules
+        let rules = rulesProvider?() ?? ProxyRulesSnapshot()
         let shouldDecrypt = RuleEngine.shouldDecryptSSL(
             host: host,
             port: port,
@@ -581,11 +688,13 @@ final class ProxyEngine: ObservableObject {
             decryptAllByDefault: settings.sslDecryptAllByDefault
         )
 
-        if shouldDecrypt, let identity = CertificateAuthority.shared.identity(forHost: host),
+        if shouldDecrypt,
+           let identity = CertificateAuthority.shared.identity(forHost: host),
            let secIdentity = sec_identity_create(identity) {
+            appendLog(.tls, "MITM decrypt: \(host):\(port)")
             startTLSBridge(client: client, host: host, port: port, secIdentity: secIdentity)
         } else {
-            // Passthrough tunnel (no decryption)
+            appendLog(.tls, shouldDecrypt ? "TLS identity unavailable — passthrough \(host)" : "Passthrough (SSL bypassed): \(host):\(port)")
             let flow = CapturedFlow(
                 timestamp: Date(),
                 method: "CONNECT",
@@ -596,7 +705,7 @@ final class ProxyEngine: ObservableObject {
                 clientAddress: extractClientIP(client),
                 requestHeaders: req.headers,
                 statusCode: 200,
-                statusMessage: "Tunnel Established (Passthrough)",
+                statusMessage: shouldDecrypt ? "Tunnel (No TLS Identity)" : "Tunnel (Passthrough)",
                 state: .completed,
                 isTLS: true,
                 isDecrypted: false
@@ -614,6 +723,7 @@ final class ProxyEngine: ObservableObject {
         params.allowLocalEndpointReuse = true
 
         guard let bridgeListener = try? NWListener(using: params, on: .any) else {
+            appendLog(.error, "Failed to create TLS bridge listener for \(host)")
             openOpaqueTunnel(client: client, host: host, port: port)
             return
         }
@@ -635,7 +745,7 @@ final class ProxyEngine: ObservableObject {
                     self?.openOpaqueTunnel(client: client, host: host, port: port)
                     return
                 }
-                let established = Data("HTTP/1.1 200 Connection Established\r\nProxy-Agent: WireLens/1.0\r\n\r\n".utf8)
+                let established = Data("HTTP/1.1 200 Connection Established\r\nProxy-Agent: WireLens/2.0\r\n\r\n".utf8)
                 client.send(content: established, completion: .contentProcessed { err in
                     if err != nil {
                         bridgeListener.cancel()
@@ -651,7 +761,12 @@ final class ProxyEngine: ObservableObject {
                         self?.stateLock.unlock()
                     }
                 })
-            case .failed, .cancelled:
+            case .failed(let err):
+                self?.appendLog(.error, "TLS bridge failed for \(host): \(err.localizedDescription)")
+                self?.stateLock.lock()
+                self?.activeTLSListeners.removeValue(forKey: id)
+                self?.stateLock.unlock()
+            case .cancelled:
                 self?.stateLock.lock()
                 self?.activeTLSListeners.removeValue(forKey: id)
                 self?.stateLock.unlock()

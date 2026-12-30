@@ -26,7 +26,7 @@ struct RulesHubView: View {
                     NavigationLink(destination: BreakpointRulesView()) {
                         ruleRow(
                             title: "Breakpoints",
-                            subtitle: "Pause, inspect, and edit live requests & responses",
+                            subtitle: "Pause, inspect & edit live requests/responses",
                             icon: "pause.circle.fill",
                             color: WLTheme.orange,
                             count: appState.breakpoints.filter(\.isEnabled).count,
@@ -37,17 +37,27 @@ struct RulesHubView: View {
                     NavigationLink(destination: MapLocalView()) {
                         ruleRow(
                             title: "Map Local",
-                            subtitle: "Return mock JSON/HTML/files without hitting the server",
+                            subtitle: "Return mock JSON/HTML/files locally",
                             icon: "doc.badge.gearshape.fill",
                             color: WLTheme.teal,
                             count: appState.mapLocals.filter(\.isEnabled).count
                         )
                     }
 
+                    NavigationLink(destination: MapRemoteView()) {
+                        ruleRow(
+                            title: "Map Remote",
+                            subtitle: "Redirect prod hosts to staging or localhost",
+                            icon: "arrow.left.arrow.right.circle.fill",
+                            color: WLTheme.accent,
+                            count: appState.mapRemotes.filter(\.isEnabled).count
+                        )
+                    }
+
                     NavigationLink(destination: BlockListView()) {
                         ruleRow(
                             title: "Block List",
-                            subtitle: "Block domains or endpoints with 403/404 or drop",
+                            subtitle: "Return 403/404 or close matching sockets",
                             icon: "hand.raised.fill",
                             color: WLTheme.rose,
                             count: appState.blockRules.filter(\.isEnabled).count
@@ -57,7 +67,7 @@ struct RulesHubView: View {
                     NavigationLink(destination: RewriteRulesView()) {
                         ruleRow(
                             title: "Rewrite Rules",
-                            subtitle: "Modify headers, bodies, status codes, or redirect URLs",
+                            subtitle: "Modify headers, bodies, status or URLs",
                             icon: "arrow.triangle.2.circlepath.circle.fill",
                             color: WLTheme.sky,
                             count: appState.rewriteRules.filter(\.isEnabled).count
@@ -66,21 +76,31 @@ struct RulesHubView: View {
                 }
                 .listRowBackground(WLTheme.surface)
 
-                Section("Programmable & TLS") {
+                Section("Programmable, DNS & TLS") {
                     NavigationLink(destination: ScriptEditorListView()) {
                         ruleRow(
                             title: "JavaScript Scripting",
-                            subtitle: "Transform requests/responses with JavaScriptCore hooks",
+                            subtitle: "JavaScriptCore onRequest / onResponse hooks",
                             icon: "curlybraces.square.fill",
                             color: WLTheme.violet,
                             count: appState.scriptRules.filter(\.isEnabled).count
                         )
                     }
 
+                    NavigationLink(destination: HostOverridesView()) {
+                        ruleRow(
+                            title: "DNS / Hosts Override",
+                            subtitle: "Spoof hostnames to custom IP addresses",
+                            icon: "server.rack",
+                            color: WLTheme.amber,
+                            count: appState.hostOverrides.filter(\.isEnabled).count
+                        )
+                    }
+
                     NavigationLink(destination: SSLProxyingView()) {
                         ruleRow(
                             title: "SSL Proxying List",
-                            subtitle: "Choose which hosts are decrypted vs passed through",
+                            subtitle: "Decrypt vs passthrough rules for TLS hosts",
                             icon: "lock.shield.fill",
                             color: WLTheme.emerald,
                             count: appState.sslEntries.filter(\.isEnabled).count
@@ -113,12 +133,9 @@ struct RulesHubView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(color)
             }
-
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(WLTheme.textPrimary)
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundColor(WLTheme.textPrimary)
                     if let alert = badgeAlert {
                         Text(alert)
                             .font(.system(size: 9, weight: .bold))
@@ -128,14 +145,9 @@ struct RulesHubView: View {
                             .background(WLTheme.orange, in: Capsule())
                     }
                 }
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(WLTheme.textSecondary)
-                    .lineLimit(2)
+                Text(subtitle).font(.caption).foregroundColor(WLTheme.textSecondary).lineLimit(2)
             }
-
             Spacer()
-
             Text("\(count)")
                 .font(.system(.caption, design: .monospaced).weight(.semibold))
                 .foregroundColor(count > 0 ? color : WLTheme.textTertiary)

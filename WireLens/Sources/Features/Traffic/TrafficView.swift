@@ -13,24 +13,26 @@ struct TrafficView: View {
         return dict.keys.sorted().map { ($0, dict[$0] ?? []) }
     }
 
+    private var topDomains: [String] {
+        let counts = Dictionary(grouping: appState.flows, by: { $0.host }).mapValues(\.count)
+        return counts.sorted { $0.value > $1.value }.prefix(6).map(\.key)
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
                 TrafficCaptureBar()
                     .padding(.horizontal)
-                    .padding(.top, 4)
+                    .padding(.top, 2)
 
-                // Quick filter pills row
+                // Quick filter + top domain chips strip
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         quickPill("All", isActive: !appState.filter.isActive) {
                             appState.filter.reset()
                         }
                         quickPill("Pinned", icon: "pin.fill", isActive: appState.filter.pinnedOnly) {
                             appState.filter.pinnedOnly.toggle()
-                        }
-                        quickPill("JSON", isActive: appState.filter.contentTypes.contains("json")) {
-                            toggleContentType("json")
                         }
                         quickPill("Errors", isActive: appState.filter.statusCategories.contains(4) && appState.filter.statusCategories.contains(5)) {
                             if appState.filter.statusCategories.contains(4) && appState.filter.statusCategories.contains(5) {
@@ -41,16 +43,34 @@ struct TrafficView: View {
                                 appState.filter.statusCategories.insert(5)
                             }
                         }
-                        quickPill("WebSocket", isActive: appState.filter.webSocketOnly) {
+                        quickPill("JSON", isActive: appState.filter.contentTypes.contains("json")) {
+                            toggleContentType("json")
+                        }
+                        quickPill("WS", isActive: appState.filter.webSocketOnly) {
                             appState.filter.webSocketOnly.toggle()
                         }
                         quickPill(
-                            appState.settings.groupByDomain ? "Grouped" : "Timeline",
+                            appState.settings.groupByDomain ? "Grouped" : "List",
                             icon: appState.settings.groupByDomain ? "folder.fill" : "list.bullet",
                             isActive: appState.settings.groupByDomain
                         ) {
                             appState.settings.groupByDomain.toggle()
                             appState.persistSettings()
+                        }
+                        quickPill(
+                            appState.isPausedUI ? "Paused" : "Live",
+                            icon: appState.isPausedUI ? "pause.fill" : "dot.radiowaves.left.and.right",
+                            isActive: appState.isPausedUI
+                        ) {
+                            appState.isPausedUI.toggle()
+                        }
+
+                        // Auto-populated domain chips
+                        ForEach(topDomains, id: \.self) { domain in
+                            let selected = appState.filter.selectedDomain == domain
+                            quickPill(domain, isActive: selected) {
+                                appState.filter.selectedDomain = selected ? nil : domain
+                            }
                         }
                     }
                     .padding(.horizontal)
@@ -60,10 +80,10 @@ struct TrafficView: View {
                     if appState.flows.isEmpty {
                         WLEmptyState(
                             icon: "waveform.path.ecg",
-                            title: "Ready to Capture Traffic",
-                            message: "Start the local proxy, trust the WireLens Root CA, or load a sample session to explore every inspector tool.",
-                            primaryTitle: "Start Proxy Capture",
-                            primaryAction: { appState.startCapture() },
+                            title: "Start Capturing in Seconds",
+                            message: "Use the built-in Browser for zero-setup HTTPS capture, install the Root CA for Wi-Fi proxy capture, or load sample traffic.",
+                            primaryTitle: "Open Intercept Browser",
+                            primaryAction: { appState.selectedTab = .browser },
                             secondaryTitle: "Load Sample Session",
                             secondaryAction: { appState.loadSampleSession() }
                         )
@@ -71,8 +91,8 @@ struct TrafficView: View {
                         WLEmptyState(
                             icon: "line.3.horizontal.decrease.circle",
                             title: "No Matching Requests",
-                            message: "Your current search or filter hid all \(appState.flows.count) captured requests.",
-                            primaryTitle: "Clear Filters",
+                            message: "Your current search or filter hid all \(appState.flows.count) requests.",
+                            primaryTitle: "Reset Filters",
                             primaryAction: { appState.filter.reset() }
                         )
                     }
@@ -107,54 +127,79 @@ struct TrafficView: View {
                 }
             }
             .background(WLTheme.canvas)
-            .navigationTitle("Traffic")
-            .searchable(text: $appState.filter.searchText, prompt: "Search URL, header, body…")
+            .navigationTitle("WireLens")
+            .searchable(text: $appState.filter.searchText, prompt: "Search URL, header, body, regex…")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        showFilterSheet = true
-                    } label: {
-                        Image(systemName: appState.filter.isActive
-                              ? "line.3.horizontal.decrease.circle.fill"
-                              : "line.3.horizontal.decrease.circle")
-                            .foregroundColor(appState.filter.isActive ? WLTheme.accent : WLTheme.textPrimary)
+                    HStack(spacing: 10) {
+                        Button {
+                            showFilterSheet = true
+                        } label: {
+                            Image(systemName: appState.filter.isActive
+                                  ? "line.3.horizontal.decrease.circle.fill"
+                                  : "line.3.horizontal.decrease.circle")
+                                .foregroundColor(appState.filter.isActive ? WLTheme.accent : WLTheme.textPrimary)
+                        }
                     }
                 }
 
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
+                    HStack(spacing: 12) {
                         Button {
-                            appState.loadSampleSession()
+                            appState.openTool(.settings)
                         } label: {
-                            Label("Load Sample Session", systemImage: "sparkles")
+                            Image(systemName: "gearshape")
                         }
-                        Divider()
-                        Button {
-                            if let url = appState.exportHARFileURL() {
-                                harExportURL = url
-                                showShareSheet = true
+
+                        Menu {
+                            Button {
+                                Task { await appState.runSelfTestRequest() }
+                            } label: {
+                                Label("Run Live Self-Test Request", systemImage: "bolt.fill")
+                            }
+                            Button {
+                                appState.loadSampleSession()
+                            } label: {
+                                Label("Load Sample Session", systemImage: "sparkles")
+                            }
+                            Button {
+                                appState.openTool(.proxyLog)
+                            } label: {
+                                Label("Connection Log", systemImage: "terminal")
+                            }
+                            Button {
+                                appState.openTool(.certGuide)
+                            } label: {
+                                Label("Root CA Setup Wizard", systemImage: "lock.shield")
+                            }
+                            Divider()
+                            Button {
+                                if let url = appState.exportHARFileURL() {
+                                    harExportURL = url
+                                    showShareSheet = true
+                                }
+                            } label: {
+                                Label("Export Session (.har)", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                showHARImporter = true
+                            } label: {
+                                Label("Import HAR File", systemImage: "square.and.arrow.down")
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                appState.clearFlows(keepPinned: true)
+                            } label: {
+                                Label("Clear Unpinned", systemImage: "trash")
+                            }
+                            Button(role: .destructive) {
+                                appState.clearFlows(keepPinned: false)
+                            } label: {
+                                Label("Clear All Traffic", systemImage: "trash.fill")
                             }
                         } label: {
-                            Label("Export Session (.har)", systemImage: "square.and.arrow.up")
+                            Image(systemName: "ellipsis.circle")
                         }
-                        Button {
-                            showHARImporter = true
-                        } label: {
-                            Label("Import HAR File", systemImage: "square.and.arrow.down")
-                        }
-                        Divider()
-                        Button(role: .destructive) {
-                            appState.clearFlows(keepPinned: true)
-                        } label: {
-                            Label("Clear Unpinned", systemImage: "trash")
-                        }
-                        Button(role: .destructive) {
-                            appState.clearFlows(keepPinned: false)
-                        } label: {
-                            Label("Clear All Traffic", systemImage: "trash.fill")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
                     }
                 }
             }
@@ -185,68 +230,56 @@ struct TrafficView: View {
         .listRowBackground(WLTheme.surface)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
-                appState.togglePin(flowID: flow.id)
-            } label: {
-                Label(flow.isPinned ? "Unpin" : "Pin", systemImage: flow.isPinned ? "pin.slash" : "pin")
-            }
-            .tint(WLTheme.amber)
-
-            Button {
                 appState.sendToRepeater(flow)
             } label: {
                 Label("Repeat", systemImage: "repeat")
             }
             .tint(WLTheme.accent)
+
+            Button {
+                appState.togglePin(flowID: flow.id)
+            } label: {
+                Label(flow.isPinned ? "Unpin" : "Pin", systemImage: flow.isPinned ? "pin.slash" : "pin")
+            }
+            .tint(WLTheme.amber)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 appState.deleteFlow(flowID: flow.id)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+            Button {
+                appState.quickMock(from: flow)
+            } label: {
+                Label("Mock", systemImage: "doc.badge.gearshape")
+            }
+            .tint(WLTheme.teal)
         }
         .contextMenu {
-            Button {
-                appState.sendToRepeater(flow)
-            } label: {
-                Label("Send to Repeater", systemImage: "repeat")
+            Button { appState.sendToRepeater(flow) } label: { Label("Send to Repeater", systemImage: "repeat") }
+            Button { appState.sendToComposer(flow) } label: { Label("Open in API Client", systemImage: "paperplane") }
+            Button { appState.sendToComparer(flow, slot: 0) } label: { Label("Compare as A", systemImage: "arrow.left.square") }
+            Button { appState.sendToComparer(flow, slot: 1) } label: { Label("Compare as B", systemImage: "arrow.right.square") }
+            Divider()
+            Menu("Copy Code") {
+                ForEach(CodeGenerator.Language.allCases) { lang in
+                    Button(lang.rawValue) {
+                        UIPasteboard.general.string = CodeGenerator.generate(lang, flow: flow)
+                        appState.showToast("Copied as \(lang.rawValue)")
+                    }
+                }
             }
-            Button {
-                appState.sendToComposer(flow)
-            } label: {
-                Label("Open in API Client", systemImage: "paperplane")
-            }
-            Button {
-                appState.sendToComparer(flow, slot: 0)
-            } label: {
-                Label("Compare as A", systemImage: "arrow.left.square")
-            }
-            Button {
-                appState.sendToComparer(flow, slot: 1)
-            } label: {
-                Label("Compare as B", systemImage: "arrow.right.square")
-            }
-            Button {
-                UIPasteboard.general.string = CurlCodec.exportCurl(flow: flow)
-                appState.showToast("Copied as cURL")
-            } label: {
-                Label("Copy as cURL", systemImage: "terminal")
-            }
-            Button {
-                UIPasteboard.general.string = flow.urlString
-                appState.showToast("Copied URL")
-            } label: {
-                Label("Copy URL", systemImage: "link")
+            Menu("Quick Rule") {
+                Button { appState.quickMock(from: flow) } label: { Label("Create Map Local Mock", systemImage: "doc.badge.gearshape") }
+                Button { appState.quickBreakpoint(from: flow) } label: { Label("Create Breakpoint", systemImage: "pause.circle") }
+                Button(role: .destructive) { appState.quickBlock(host: flow.host) } label: { Label("Block \(flow.host)", systemImage: "hand.raised") }
             }
             Divider()
-            Button {
-                appState.togglePin(flowID: flow.id)
-            } label: {
-                Label(flow.isPinned ? "Unpin Request" : "Pin Request", systemImage: "pin")
+            Button { appState.togglePin(flowID: flow.id) } label: {
+                Label(flow.isPinned ? "Unpin" : "Pin", systemImage: "pin")
             }
-            Button(role: .destructive) {
-                appState.deleteFlow(flowID: flow.id)
-            } label: {
+            Button(role: .destructive) { appState.deleteFlow(flowID: flow.id) } label: {
                 Label("Delete", systemImage: "trash")
             }
         }
@@ -261,9 +294,10 @@ struct TrafficView: View {
                 }
                 Text(title)
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
             }
             .foregroundColor(isActive ? .white : WLTheme.textSecondary)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(
                 isActive ? AnyShapeStyle(WLTheme.accent) : AnyShapeStyle(WLTheme.surface),

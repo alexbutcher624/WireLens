@@ -22,21 +22,39 @@ extension Color {
     }
 }
 
-/// WireLens visual design system ("Precision Telemetry") — adapts seamlessly between Light and Dark mode.
+/// WireLens 2.0 Visual System — supports Light, Obsidian Dark, and AMOLED Pure Black.
 enum WLTheme {
-    // Surfaces
-    static let canvas = Color.adaptive(light: 0xF4F7FB, dark: 0x090C12)
-    static let surface = Color.adaptive(light: 0xFFFFFF, dark: 0x111722)
-    static let surfaceElevated = Color.adaptive(light: 0xF8FAFC, dark: 0x172030)
-    static let codeBackground = Color.adaptive(light: 0xF1F5F9, dark: 0x0C111A)
-    static let border = Color.adaptive(light: 0xE2E8F0, dark: 0x1E293B)
+    static var useAMOLED: Bool = false
 
-    // Typography
-    static let textPrimary = Color.adaptive(light: 0x0F172A, dark: 0xF1F5F9)
+    static var canvas: Color {
+        if useAMOLED { return Color.black }
+        return Color.adaptive(light: 0xF2F5FA, dark: 0x070A10)
+    }
+
+    static var surface: Color {
+        if useAMOLED { return Color(hex: 0x0C0F14) }
+        return Color.adaptive(light: 0xFFFFFF, dark: 0x101722)
+    }
+
+    static var surfaceElevated: Color {
+        if useAMOLED { return Color(hex: 0x151A22) }
+        return Color.adaptive(light: 0xF8FAFC, dark: 0x172030)
+    }
+
+    static var codeBackground: Color {
+        if useAMOLED { return Color(hex: 0x090C11) }
+        return Color.adaptive(light: 0xEEF2F7, dark: 0x0B1018)
+    }
+
+    static var border: Color {
+        if useAMOLED { return Color(hex: 0x1F2530) }
+        return Color.adaptive(light: 0xE2E8F0, dark: 0x1D283A)
+    }
+
+    static let textPrimary = Color.adaptive(light: 0x0B1220, dark: 0xF3F6FC)
     static let textSecondary = Color.adaptive(light: 0x475569, dark: 0x94A3B8)
-    static let textTertiary = Color.adaptive(light: 0x94A3B8, dark: 0x64748B)
+    static let textTertiary = Color.adaptive(light: 0x94A3B8, dark: 0x5E708A)
 
-    // Brand Accents
     static let accent = Color.adaptive(light: 0x0284C7, dark: 0x38BDF8)
     static let accentIndigo = Color.adaptive(light: 0x4F46E5, dark: 0x818CF8)
     static let brandGradient = LinearGradient(
@@ -45,7 +63,6 @@ enum WLTheme {
         endPoint: .bottomTrailing
     )
 
-    // Semantic HTTP Colors
     static let emerald = Color.adaptive(light: 0x059669, dark: 0x10B981)
     static let sky = Color.adaptive(light: 0x0284C7, dark: 0x38BDF8)
     static let amber = Color.adaptive(light: 0xD97706, dark: 0xF59E0B)
@@ -94,5 +111,17 @@ enum ByteFormat {
         let kb = Double(bytes) / 1024.0
         if kb < 1024 { return String(format: "%.1f KB", kb) }
         return String(format: "%.2f MB", kb / 1024.0)
+    }
+}
+
+enum Haptics {
+    static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+    static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

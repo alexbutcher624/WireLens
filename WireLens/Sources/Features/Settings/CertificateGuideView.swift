@@ -1,5 +1,9 @@
 import SwiftUI
+import UIKit
 
+/// Redesigned 1-Tap Root CA Installation Wizard.
+/// Uses the always-on LocalCertServer (127.0.0.1:9099) so tapping "1-Tap Install Profile"
+/// opens Safari directly and triggers iOS's native Configuration Profile prompt instantly.
 struct CertificateGuideView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var ca: CertificateAuthority
@@ -8,112 +12,155 @@ struct CertificateGuideView: View {
     @State private var shareURL: URL?
     @State private var showShare = false
     @State private var showRegenerateAlert = false
+    @State private var selfTestMessage: String?
+    @State private var selfTestOK = false
+
+    private var certServer: LocalCertServer { LocalCertServer.shared }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                WLCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill((ca.isTrustedBySystem ? WLTheme.emerald : WLTheme.amber).opacity(0.16))
-                                    .frame(width: 44, height: 44)
-                                Image(systemName: ca.isTrustedBySystem ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                                    .font(.title3)
-                                    .foregroundColor(ca.isTrustedBySystem ? WLTheme.emerald : WLTheme.amber)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ca.commonName)
-                                    .font(.headline.weight(.bold))
-                                Text(ca.isTrustedBySystem ? "Trusted by iOS System" : "Not Yet Trusted — Follow Steps Below")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundColor(ca.isTrustedBySystem ? WLTheme.emerald : WLTheme.amber)
-                            }
-                            Spacer()
+            VStack(alignment: .leading, spacing: 16) {
+                // Hero Status Banner
+                WLCard(padding: 20) {
+                    VStack(spacing: 16) {
+                        ZStack {
+                            Circle()
+                                .fill((ca.isTrustedBySystem ? WLTheme.emerald : WLTheme.amber).opacity(0.16))
+                                .frame(width: 72, height: 72)
+                            Image(systemName: ca.isTrustedBySystem ? "checkmark.shield.fill" : "shield.lefthalf.filled")
+                                .font(.system(size: 34, weight: .semibold))
+                                .foregroundColor(ca.isTrustedBySystem ? WLTheme.emerald : WLTheme.amber)
                         }
 
-                        Divider()
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("SHA-256 FINGERPRINT")
-                                .font(.caption2.weight(.bold))
-                                .foregroundColor(WLTheme.textTertiary)
-                            Text(ca.fingerprintSHA256)
-                                .font(.system(size: 10, design: .monospaced))
+                        VStack(spacing: 4) {
+                            Text(ca.isTrustedBySystem ? "HTTPS Decryption Ready" : "Install WireLens Root CA")
+                                .font(.title3.weight(.bold))
+                                .foregroundColor(WLTheme.textPrimary)
+                            Text(ca.isTrustedBySystem
+                                 ? "Your device trusts the local WireLens Root CA."
+                                 : "One tap installs the profile via Safari — no file juggling needed.")
+                                .font(.caption)
                                 .foregroundColor(WLTheme.textSecondary)
-                                .textSelection(.enabled)
+                                .multilineTextAlignment(.center)
                         }
 
-                        HStack(spacing: 10) {
+                        // Giant 1-Tap Install Button
+                        Button {
+                            certServer.startIfNeeded(preferredPort: appState.settings.certServerPort, proxyPort: appState.settings.proxyPort)
+                            UIApplication.shared.open(certServer.installURL)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.down.app.fill")
+                                    .font(.headline)
+                                Text("1-Tap Install Profile in Safari")
+                                    .font(.subheadline.weight(.bold))
+                            }
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(WLTheme.brandGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        HStack(spacing: 8) {
                             Button {
-                                exportMobileConfig()
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
                             } label: {
-                                Label("Install Profile", systemImage: "arrow.down.circle.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.white)
+                                Label("Open Settings", systemImage: "gear")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(WLTheme.textPrimary)
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 11)
-                                    .background(WLTheme.brandGradient, in: RoundedRectangle(cornerRadius: 10))
+                                    .padding(.vertical, 10)
+                                    .background(WLTheme.codeBackground, in: RoundedRectangle(cornerRadius: 10))
                             }
 
                             Button {
-                                exportPEM()
+                                ca.refreshSystemTrustStatus()
+                                let res = ca.runSelfTest()
+                                selfTestOK = res.ok
+                                selfTestMessage = res.detail
+                                appState.showToast(ca.isTrustedBySystem ? "Root CA is trusted!" : "Check Certificate Trust Settings")
                             } label: {
-                                Label("Export PEM", systemImage: "square.and.arrow.up")
-                                    .font(.subheadline.weight(.semibold))
+                                Label("Verify Trust", systemImage: "checkmark.seal")
+                                    .font(.caption.weight(.semibold))
                                     .foregroundColor(WLTheme.accent)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 11)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
                                     .background(WLTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                             }
                         }
 
-                        Button("Re-check Trust Status") {
-                            ca.refreshSystemTrustStatus()
-                            appState.showToast(ca.isTrustedBySystem ? "Root CA is trusted!" : "Enable full trust in iOS Settings")
+                        if let msg = selfTestMessage {
+                            HStack(spacing: 6) {
+                                Image(systemName: selfTestOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundColor(selfTestOK ? WLTheme.emerald : WLTheme.rose)
+                                Text(msg)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(WLTheme.textSecondary)
+                                Spacer()
+                            }
+                            .padding(10)
+                            .background(WLTheme.codeBackground, in: RoundedRectangle(cornerRadius: 10))
                         }
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(WLTheme.textSecondary)
-                        .frame(maxWidth: .infinity)
                     }
                 }
 
+                // Exact 3-Step Visual Card
                 WLCard {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("STEP-BY-STEP SETUP")
+                        Text("EASY 3-STEP TRUST")
                             .font(.caption2.weight(.bold))
                             .foregroundColor(WLTheme.textTertiary)
 
-                        stepRow(1, "Configure Wi-Fi Proxy (Manual Mode)",
-                                "Settings → Wi-Fi → (i) → Configure Proxy → Manual. Enter Server: \(proxyEngine.localIPAddress) and Port: \(appState.settings.proxyPort).")
-
-                        stepRow(2, "Download Configuration Profile",
-                                "Tap 'Install Profile' above or open http://wirelens.local/ssl in Safari while capture is active.")
-
-                        stepRow(3, "Install Downloaded Profile",
-                                "Open Settings → General → VPN & Device Management → WireLens Root CA → Install.")
-
-                        stepRow(4, "Enable Full Certificate Trust",
-                                "Open Settings → General → About → Certificate Trust Settings → toggle ON 'WireLens Root CA'.")
+                        step(1, "Tap '1-Tap Install Profile in Safari'",
+                             "Tap Allow when iOS asks to download the configuration profile.")
+                        step(2, "Install the Profile",
+                             "Open Settings → General → VPN & Device Management → WireLens Root CA → Install.")
+                        step(3, "Enable Full Trust",
+                             "Open Settings → General → About → Certificate Trust Settings → toggle ON 'WireLens Root CA'.")
                     }
                 }
 
+                // Copyable Endpoints Card
                 WLCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("CERTIFICATE MANAGEMENT")
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("PROXY & CERT ENDPOINTS")
                             .font(.caption2.weight(.bold))
                             .foregroundColor(WLTheme.textTertiary)
-                        Text("WireLens generates a unique ECDSA P-256 Root CA strictly on your device inside the iOS Keychain. Regenerating invalidates previously trusted profiles.")
-                            .font(.caption)
-                            .foregroundColor(WLTheme.textSecondary)
+                        copyRow("Local Cert URL", certServer.installURL.absoluteString)
+                        copyRow("LAN Cert URL", certServer.lanInstallURL)
+                        copyRow("Manual Proxy IP", proxyEngine.localIPAddress)
+                        copyRow("Manual Proxy Port", "\(appState.settings.proxyPort)")
+                        copyRow("PAC Auto-Config", "http://\(proxyEngine.localIPAddress):\(certServer.port)/pac")
+                    }
+                }
+
+                // Export / Advanced Card
+                WLCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("EXPORT & MANAGEMENT")
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(WLTheme.textTertiary)
+                        HStack(spacing: 8) {
+                            exportChip(".mobileconfig") { exportProfile() }
+                            exportChip(".pem") { exportPEM() }
+                            exportChip(".der") { exportDER() }
+                        }
+
+                        Divider().padding(.vertical, 2)
+
+                        Text("SHA-256: \(ca.fingerprintSHA256)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(WLTheme.textTertiary)
+                            .textSelection(.enabled)
+
                         Button(role: .destructive) {
                             showRegenerateAlert = true
                         } label: {
                             Label("Regenerate Root CA", systemImage: "arrow.triangle.2.circlepath")
-                                .font(.subheadline.weight(.semibold))
+                                .font(.caption.weight(.semibold))
                         }
-                        .padding(.top, 4)
                     }
                 }
             }
@@ -121,6 +168,11 @@ struct CertificateGuideView: View {
         }
         .background(WLTheme.canvas)
         .navigationTitle("Root CA Setup")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            certServer.startIfNeeded(preferredPort: appState.settings.certServerPort, proxyPort: appState.settings.proxyPort)
+            ca.refreshSystemTrustStatus()
+        }
         .sheet(isPresented: $showShare) {
             if let url = shareURL {
                 ActivityViewController(activityItems: [url])
@@ -130,32 +182,57 @@ struct CertificateGuideView: View {
             Button("Cancel", role: .cancel) {}
             Button("Regenerate", role: .destructive) {
                 ca.regenerateRootCA()
-                appState.showToast("Generated new Root CA")
+                selfTestMessage = nil
+                appState.showToast("Generated fresh Root CA")
             }
         } message: {
-            Text("You will need to reinstall and trust the new Root CA profile in iOS Settings.")
+            Text("You will need to reinstall and trust the new profile in iOS Settings.")
         }
     }
 
-    private func stepRow(_ num: Int, _ title: String, _ detail: String) -> some View {
+    private func step(_ n: Int, _ title: String, _ desc: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(num)")
+            Text("\(n)")
                 .font(.caption.weight(.bold))
                 .foregroundColor(.white)
                 .frame(width: 24, height: 24)
                 .background(WLTheme.brandGradient, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(WLTheme.textPrimary)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundColor(WLTheme.textSecondary)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundColor(WLTheme.textPrimary)
+                Text(desc).font(.caption).foregroundColor(WLTheme.textSecondary)
             }
         }
     }
 
-    private func exportMobileConfig() {
+    private func copyRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.caption2).foregroundColor(WLTheme.textTertiary)
+                Text(value).font(.system(.caption, design: .monospaced).weight(.medium)).foregroundColor(WLTheme.textPrimary)
+            }
+            Spacer()
+            Button("Copy") {
+                UIPasteboard.general.string = value
+                appState.showToast("Copied \(label)")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundColor(WLTheme.accent)
+        }
+    }
+
+    private func exportChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(.caption, design: .monospaced).weight(.semibold))
+                .foregroundColor(WLTheme.accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(WLTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func exportProfile() {
         guard let data = ca.mobileConfigData else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("WireLensRootCA.mobileconfig")
         try? data.write(to: url)
@@ -167,6 +244,14 @@ struct CertificateGuideView: View {
         guard let pem = ca.rootCertPEM else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("WireLensRootCA.pem")
         try? Data(pem.utf8).write(to: url)
+        shareURL = url
+        showShare = true
+    }
+
+    private func exportDER() {
+        guard let der = ca.rootCertDER else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("WireLensRootCA.cer")
+        try? der.write(to: url)
         shareURL = url
         showShare = true
     }

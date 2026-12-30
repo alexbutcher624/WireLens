@@ -127,6 +127,15 @@ enum RuleEngine {
         return out
     }
 
+    static func matchingMapRemoteRule(for flow: CapturedFlow, rules: [MapRemoteRule]) -> MapRemoteRule? {
+        rules.first { $0.isEnabled && $0.matcher.matches(url: flow.urlString, host: flow.host, method: flow.method) }
+    }
+
+    static func resolveHostOverride(host: String, rules: [HostOverrideRule]) -> String? {
+        let lower = host.lowercased()
+        return rules.first { $0.isEnabled && $0.hostname.lowercased() == lower && !$0.ipAddress.isEmpty }?.ipAddress
+    }
+
     private static func upsertHeader(name: String, value: String, in headers: inout [HTTPHeader]) {
         if let idx = headers.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) {
             headers[idx].value = value

@@ -275,9 +275,32 @@ struct APIClientView: View {
                     .font(.caption)
                     .foregroundColor(WLTheme.textSecondary)
             case .graphql:
-                Text("GRAPHQL QUERY")
-                    .font(.caption2.weight(.bold))
-                    .foregroundColor(WLTheme.textTertiary)
+                HStack {
+                    Text("GRAPHQL QUERY")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(WLTheme.textTertiary)
+                    Spacer()
+                    Button("Introspect Schema") {
+                        appState.activeDraft.method = "POST"
+                        appState.activeDraft.graphQLQuery = """
+                        query IntrospectionQuery {
+                          __schema {
+                            queryType { name }
+                            mutationType { name }
+                            types {
+                              name
+                              kind
+                              fields { name }
+                            }
+                          }
+                        }
+                        """
+                        appState.activeDraft.graphQLVariables = "{}"
+                        appState.showToast("Loaded introspection query")
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(WLTheme.accent)
+                }
                 TextEditor(text: $appState.activeDraft.graphQLQuery)
                     .font(.system(.caption, design: .monospaced))
                     .frame(minHeight: 120)
